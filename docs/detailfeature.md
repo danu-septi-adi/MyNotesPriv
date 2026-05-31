@@ -1,68 +1,88 @@
 # Detail Feature — Blueprint Final
 
 > Status: **FIX**
-> Expo SDK 52+ | Local Database (SQLite)
+> Expo SDK 56 | Local Database (SQLite)
 
 ---
 
 ## 1. Catatan Keuangan
 
-**Model Transaksi:** jumlah, kategori, tanggal, tipe (income/expense), catatan ✅
-
-**Budget:** Budget per kategori per bulan + total budget bulanan
-
-**Grafik:** Pie chart (kategori) + Bar chart (per hari/minggu/bulan)
-
-**Hutang/Piutang:** Tracking dengan tanggal jatuh tempo
-
----
+**Model Transaksi:** id, amount, category_id, type (income/expense), date, note ✅
+**Kategori:** id, name, type, icon, color — CRUD di halaman kelola kategori ✅
+**Budget:** Budget per kategori per bulan + progress bar sisa/over ✅
+**Grafik:** Pie chart (kategori) + Bar chart (per hari) — filter minggu/bulan/kustom ✅
+**Hutang/Piutang:** Filter Semua/Hutang/Piutang, status aktif/lunas, overdue indicator ✅
 
 ## 2. Catatan Aktifitas Harian
 
-**Status:** Belum, Sedang, Selesai, Batal
-**Prioritas:** High, Medium, Low
-
-**Alarm:** Push notification + notifikasi in-app
-**Journal:** Satu halaman dengan tab (Todo + Journal)
-
----
+**Status:** Belum → Sedang → Selesai ✅
+**Prioritas:** Tinggi, Sedang, Rendah ✅
+**Alarm:** ❌ Belum diimplementasi
+**Journal:** Satu halaman dengan tab (Todo + Journal) + mood selector ✅
 
 ## 3. Wishlist
 
-**Field:** Nama barang, harga, prioritas (Mendesak/Nanti/Nabung dulu)
-**Link Tabungan:** Input nominal target + progress otomatis dari catatan keuangan + manual update
-
----
+**Field:** Nama, harga, prioritas (Mendesak/Nanti/Nabung dulu), target tabungan, terkumpul ✅
+**Progress bar:** Target vs terkumpul ✅
 
 ## 4. Database & Data
 
-**Export:** CSV + JSON
-**Import:** CSV + JSON
-
----
+**Export:** CSV + JSON via Share ✅
+**Import:** JSON via DocumentPicker ✅
+**Reset Data:** Double konfirmasi ✅
 
 ## 5. Navigasi & UI/UX
 
-**Bottom Nav:** 5 menu — Home, Finance (investing masuk sini), Aktifitas, Wishlist, Profil
-**Dashboard Widget:** Saldo, Pengeluaran hari ini, Todo hari ini
-**Trading:** Masuk di menu Profil/Lainnya
-
----
+**Bottom Nav:** 5 menu — Home, Finance, Aktifitas, Wishlist, Profil ✅
+**Dashboard:** Saldo, income/expense, budget, hutang, trading, investasi, wishlist, todo ✅
+**Dark Mode:** Light/Dark/System + warna aksen color picker ✅
+**Mata Uang:** Pilih currency (IDR/USD/EUR/dll) ✅
+**Safe Area:** Notch & navigation bar handling ✅
+**Keyboard:** Modal auto-scroll saat keyboard muncul ✅
 
 ## 6. Jurnal Trading
 
-**Field:** pair, volume, harga entry, SL, TP, alasan entry, hasil
-**Ringkasan P/L:** Per trading + per pair + per bulan
-
----
+**Field:** pair, volume, entry, SL, TP, alasan, hasil, status (open/closed) ✅
+**Summary:** Total P/L, Win Rate, Total Trade ✅
 
 ## 7. Jurnal Investing
 
-**Real-time API:** CoinGecko (crypto) + GoldAPI (emas) + Alpha Vantage (saham)
-**Field:** Nama aset, jumlah unit, harga beli, total invest, catatan
+**Field:** Nama aset, tipe (crypto/gold/stock/other), unit, harga beli, total invest, current_price ✅
+**Update Harga:** Button trigger — CoinGecko(crypto) + Yahoo Finance(stock) + GoldAPI(gold) ✅
+**Konversi:** Mengikuti mata uang user dari Settings ✅
+**Summary:** Total invest, nilai kini, P/L ✅
+
+## 8. Credential — RENCANA ❌
+
+**Database:**
+- `credential_categories`: id, name, description, created_at, updated_at
+- `credentials`: id, category_id, title, fields (JSON array {label, value}), description, created_at, updated_at
+
+**Fitur:**
+- CRUD kategori credential
+- CRUD credential
+- Fields fleksibel (label + value)
+- Hide/show value
+- Copy value
+
+## 9. Currency Conversion — RENCANA ❌
+
+**Alur:**
+- Harga asli dari API → deteksi original_currency → convert ke USD → convert ke user_currency
+
+**Tabel:**
+- `currency_rates`: id, base_currency, target_currency, rate, source, synced_at
+
+**Formula:**
+- `price_usd = original_price / rate_original`
+- `display_price = price_usd * rate_user_currency`
 
 ---
 
-## 8. Autentikasi
+## Database Schema (10 Tabel Aktif)
 
-Opsional — pin / biometric lock
+```sql
+categories, transactions, budgets, debts,
+todos, journals, wishlists, tradings, investings
+-- + seed 8 kategori default
+```

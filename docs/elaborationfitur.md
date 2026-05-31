@@ -1,94 +1,87 @@
-# Feature Elaboration
+# Feature Elaboration — Blueprint Final
 
-> Status: **ITERASI** (Menunggu jawaban user)
-> Expo SDK 52+ | Local Database (SQLite)
+> Status: **FIX**
+> Expo SDK 56 | Local Database (SQLite)
 
 ---
 
 ## 1. Catatan Keuangan
 
 ### 1.1 Database Model
-- **Field transaksi:** jumlah, kategori, tanggal, tipe (income/expense), catatan
-  - ( [.] Sudah sesuai / [ ] Butuh tambahan field: ... )
+- ✅ Transaksi: jumlah, kategori_id, tipe (income/expense), tanggal, catatan
+- ✅ Kategori: nama, tipe (expense/income/both), icon, warna
 
 ### 1.2 Budget
-- **Cara kerja budget:** 
-  - ( [ ] Budget per kategori per bulan / [ ] Total budget bulanan / [.] Keduanya )
+- ✅ Budget per kategori per bulan
+- ✅ Progress bar (hijau=aman, kuning=hati-hati, merah=over)
+- ✅ Hitung sisa/over
 
 ### 1.3 Laporan & Grafik
-- **Jenis grafik:**
-  - ( [ ] Pie chart (kategori) / [ ] Bar chart (per hari/minggu/bulan) / [.] Keduanya )
+- ✅ Bar chart pemasukan vs pengeluaran
+- ✅ Pie chart pengeluaran per kategori (top 5)
+- ✅ Filter: Minggu (pilih minggu ke-), Bulan (pilih bulan), Kustom (date range)
 
 ### 1.4 Hutang/Piutang
-- **Perlu tracking tanggal jatuh tempo?**
-  - ( [.] Ya / [ ] Tidak )
-
----
+- ✅ Tracking dengan tanggal jatuh tempo
+- ✅ Filter: Semua / Hutang / Piutang
+- ✅ Status: aktif/lunas (toggle checkbox)
+- ✅ Overdue indicator (merah jika lewat tanggal)
+- ✅ Warna: Hutang merah, Piutang hijau
 
 ## 2. Catatan Aktifitas Harian
-
-### 2.1 Alarm/Reminder
-- **Sistem alarm:**
-  - ( [ ] Push notification / [ ] Notifikasi in-app / [.] Keduanya )
-
-### 2.2 Daily Journal
-- **Journal terpisah atau satu halaman dengan todo?**
-  - ( [ ] Terpisah / [ ] Satu halaman / [.] Satu halaman dengan tab )
-
----
+- ✅ Todo: title, description, status, priority, due_date
+- ✅ Status: pending → in_progress → completed
+- ✅ Priority: high/medium/low
+- ⬜ Alarm/reminder
+- ✅ Journal: date, content, mood
+- ✅ Mood selector: happy/neutral/sad
 
 ## 3. Wishlist
+- ✅ Field: name, price, priority, target_amount, saved_amount, note
+- ✅ Progress tabungan (bar)
+- ✅ Priority: urgent/later/save
 
-### 3.1 Link ke Tabungan
-- **Cara kerja link tabungan:**
-  - ( [ ] Input nominal target, progress otomatis dari catatan keuangan / [ ] Manual update progress / [.] Keduanya )
-
----
-
-## 4. Database & Data
-
-### 4.1 Export
-- **Format export:**
-  - ( [ ] CSV / [ ] JSON / [.] Keduanya )
-  ada import juga
-
----
+## 4. Data
+- ✅ Export: CSV + JSON via Share
+- ✅ Import: JSON via DocumentPicker
+- ✅ Reset: double konfirmasi
 
 ## 5. Navigasi & UI/UX
-
-### 5.1 Bottom Nav & Dashboard
-- **Menu bottom nav:**
-  - ( [.] 5 menu: Home, Finance (investing masuk sini), Aktifitas, Wishlist, Profil / [ ] 6 menu: + Trading )
-  - **Catatan:** Jika 5 atau 6 menu, navigasi Trading & Investing di taruh di menu Profil/Lainnya?
-
-### 5.2 Dashboard
-- **Widget dashboard:**
-  - ( [.] Saldo, Pengeluaran hari ini, Todo hari ini / [ ] Semua termasuk wishlist mendesak )
-
----
+- ✅ Bottom Nav: Home, Finance, Aktifitas, Wishlist, Profil
+- ✅ Dashboard: saldo, income/expense, stat, budget, debts, trading, investing, wishlist summary
+- ✅ Dark/Light/System theme
+- ✅ Warna aksen color picker
+- ✅ Safe area insets
+- ✅ Modal keyboard handling
 
 ## 6. Jurnal Trading
-
-### 6.1 Field Pencatatan
-- **Field sudah sesuai (pair, volume, entry, SL, TP, alasan, hasil)?**
-  - ( [.] Ya / [ ] Butuh tambahan: ... )
-
-### 6.2 Ringkasan P/L
-- **Ringkasan profit/loss:**
-  - ( [ ] Per trading / [ ] Per pair / [ ] Per bulan / [.] Semua )
-
----
+- ✅ Field: pair, volume, entry, SL, TP, reason, result
+- ✅ Summary: P/L, win rate, total trade
 
 ## 7. Jurnal Investing
+- ✅ Field: asset_name, type, units, buy_price, total_invest, current_price
+- ✅ Update harga: button trigger (CoinGecko, Yahoo Finance, GoldAPI)
+- ✅ Konversi ke mata uang user via exchange rate API
 
-### 7.1 Real-time Price
-- **API gratis untuk real-time:**
-  - ( [ ] CoinGecko (crypto) / [ ] GoldAPI / [ ] Alpha Vantage (saham) / [.] Semua )
+## 8. Credential — RENCANA
+### 8.1 Database
+- credential_categories: id, name, description
+- credentials: id, category_id, title, fields (JSON), description
+### 8.2 Fitur
+- CRUD kategori + CRUD credential
+- Fields fleksibel (array of {label, value})
+- Hide/show value
+- Copy value
 
-### 7.2 Data Investing
-- **Field yang dicatat:**
-  - ( [.] Nama aset, jumlah unit, harga beli, total invest / [ ] + target harga jual / [.] + catatan )
+## 9. Currency Conversion — RENCANA
+### 9.1 Alur
+- Harga asli dari API → deteksi currency asli → convert ke USD → convert ke user currency
+### 9.2 Tabel
+- currency_rates: base, target, rate, source, synced_at
+### 9.3 Formula
+- amount_usd = original_price / rate_original
+- display_price = amount_usd * rate_user_currency
 
 ---
 
-Silakan jawab. Setelah ACC, lanjut ke **detailfeature.md** (blueprint final).
+**Status: 8 modul selesai, 2 rencana (Credential & Currency Conversion)**

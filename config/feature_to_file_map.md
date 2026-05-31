@@ -1,6 +1,6 @@
 ---
 name: feature_to_file_map
-description: Pemetaan fitur ke file kode
+description: Pemetaan fitur ke file kode (Expo Router file-based routing)
 metadata:
   type: reference
 ---
@@ -9,32 +9,68 @@ metadata:
 
 | Feature | File/Folder |
 |---------|-------------|
-| **1. Catatan Keuangan** | `src/features/finance/` |
-| - Transaksi | `src/features/finance/transactions/` |
-| - Kategori | `src/features/finance/categories/` |
-| - Budget | `src/features/finance/budget/` |
-| - Laporan | `src/features/finance/reports/` |
-| - Hutang/Piutang | `src/features/finance/debts/` |
-| **2. Aktifitas Harian** | `src/features/activities/` |
-| - Todo List | `src/features/activities/todos/` |
-| - Daily Journal | `src/features/activities/journal/` |
-| **3. Wishlist** | `src/features/wishlist/` |
-| **4. Jurnal Trading** | `src/features/trading/` |
-| **5. Jurnal Investing** | `src/features/investing/` |
-| **6. Navigasi** | `src/navigation/` |
-| - Bottom Nav | `src/navigation/BottomTabNavigator.tsx` |
-| - Stack Nav | `src/navigation/StackNavigator.tsx` |
-| **7. Dashboard** | `src/screens/DashboardScreen.tsx` |
-| **8. Profil** | `src/features/profile/` |
-| **9. Auth (Opsional)** | `src/features/auth/` |
-| **10. Settings** | `src/features/settings/` |
+| **Root Layout** | `app/_layout.tsx` |
+| **SettingsProvider** | `contexts/SettingsContext.tsx` |
 
-## Database Schema Files
-- `src/database/schemas/` - SQLite/WatermelonDB schemas
-- `src/database/migrations/` - Database migrations
+### Bottom Tab Navigation
+| Feature | File |
+|---------|------|
+| Tab Layout | `app/(tabs)/_layout.tsx` |
+| Dashboard (Home) | `app/(tabs)/index.tsx` |
+| Finance | `app/(tabs)/finance.tsx` |
+| Activities | `app/(tabs)/activities.tsx` |
+| Wishlist | `app/(tabs)/wishlist.tsx` |
+| Profile | `app/(tabs)/profile.tsx` |
 
-## API Service Files
-- `src/services/api/` - API clients
-- `src/services/api/crypto.js` - CoinGecko/Binance
-- `src/services/api/gold.js` - Gold API
-- `src/services/api/stocks.js` - Stock API
+### Sub Screens (Stack)
+| Feature | File |
+|---------|------|
+| Settings (currency, theme, color) | `app/settings.tsx` |
+| Manage Categories | `app/categories.tsx` |
+| Budget Management | `app/budget.tsx` |
+| Hutang/Piutang | `app/debts.tsx` |
+| Jurnal Trading | `app/trading.tsx` |
+| Jurnal Investing | `app/investing.tsx` |
+| Reports & Charts | `app/reports.tsx` |
+| Data (Export/Import/Reset) | `app/data.tsx` |
+
+### Components
+| Component | File |
+|-----------|------|
+| Button (primary/sec/outline/danger) | `components/Button.tsx` |
+| Card, StatCard, EmptyState | `components/Card.tsx` |
+| Input (label + icon + error) | `components/Input.tsx` |
+| ModalForm (bottom sheet) | `components/ModalForm.tsx` |
+| DatePicker (text input + icon) | `components/DatePicker.tsx` |
+
+### Constants & Helpers
+| File | Description |
+|------|-------------|
+| `constants/theme.ts` | LightColors, DarkColors, Spacing, Typography, Shadow |
+| `constants/currencies.ts` | Daftar mata uang + formatCurrency() + formatCurrencyShort() |
+
+### Hooks & Contexts
+| File | Description |
+|------|-------------|
+| `hooks/useColors.ts` | Dynamic colors dari theme + tabColor |
+| `hooks/useCurrency.ts` | format() + short() dari settings currency |
+| `contexts/SettingsContext.tsx` | Global state: currency, theme, tabColor (persist AsyncStorage) |
+
+### Services
+| File | Description |
+|------|-------------|
+| `services/api.ts` | fetchCryptoPrice(), fetchGoldPrice(), fetchStockPrice() |
+
+### Database
+| File | Description |
+|------|-------------|
+| `database/index.ts` | Init 10 tabel + seed 8 kategori |
+
+### Config & Docs
+| File | Description |
+|------|-------------|
+| `config/ai_command.md` | CLI command log |
+| `config/ai_memory.md` | Memory AI, aturan, state |
+| `config/tech_stack_config.md` | Tech stack config |
+| `config/feature_to_file_map.md` | File ini |
+| `docs/*.md` | Dokumentasi fitur |

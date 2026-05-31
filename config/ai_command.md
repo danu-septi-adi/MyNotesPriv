@@ -54,67 +54,146 @@ npx expo start -c         # clear cache + restart
 # Shift+R = clear cache + reload
 ```
 
-### Build Release APK (Signed)
+### Build APK Release - Step by Step
+
+#### Langkah 1: Buat Keystore (CUKUP SEKALI SAJA)
 ```bash
-# 1. Buat keystore (sekali saja)
-cd android
+cd C:\project\Mynotes\mynotes\android
 keytool -genkey -v -keystore mynotes-release.keystore -alias mynotes -keyalg RSA -keysize 2048 -validity 10000 -storepass mynotes123 -keypass mynotes123 -dname "CN=Mynotes, OU=Dev, O=MynotesApp, L=Jakarta, ST=Jakarta, C=ID"
-
-# 2. Copy keystore ke folder app/
 cp mynotes-release.keystore app/mynotes-release.keystore
-
-# 3. Konfigurasi signing di android/app/build.gradle:
-#    signingConfigs { release { ... } }
-#    buildTypes { release { signingConfig signingConfigs.release } }
-
-# 4. Build release APK (arm64-v8a ONLY - cepat, ukuran 47MB)
-cd android
-./gradlew app:assembleRelease -x lint -x test -PreactNativeArchitectures=arm64-v8a
-
-# 5. Build release APK (SEMUA arsitektur - lambat, ukuran besar)
-cd android
-./gradlew app:assembleRelease -x lint -x test
-
-# 6. Atau via Expo CLI langsung (preferred - best practice)
-npx expo run:android --variant release
-
-# 7. Lokasi hasil build:
-#    mynotes/android/app/build/outputs/apk/release/app-release.apk
 ```
+
+#### Langkah 2: Build APK Release (arm64-v8a saja - ukuran ~48MB)
+```bash
+cd C:\project\Mynotes\mynotes\android
+./gradlew app:assembleRelease -x lint -x test -PreactNativeArchitectures=arm64-v8a
+```
+
+#### Langkah 3: Install APK ke Android (via USB ADB)
+```bash
+adb install -r C:\project\Mynotes\mynotes\android\app\build\outputs\apk\release\app-release.apk
+```
+
+---
+
+### Build AAB Release (Ukuran lebih kecil ~32MB) - Step by Step
+
+#### Langkah 1: Build AAB
+```bash
+cd C:\project\Mynotes\mynotes\android
+./gradlew app:bundleRelease -x lint -x test -PreactNativeArchitectures=arm64-v8a
+```
+Hasil: `android/app/build/outputs/bundle/release/app-release.aab`
+
+#### Langkah 2: Generate APKS dari AAB (pake bundletool)
+```bash
+cd C:\project\Mynotes\mynotes\android
+java -jar bundletool-all-1.18.1.jar build-apks --bundle=app/build/outputs/bundle/release/app-release.aab --output=app-release.apks --ks=app/mynotes-release.keystore --ks-pass=pass:mynotes123 --ks-key-alias=mynotes --key-pass=pass:mynotes123
+```
+Hasil: `android/app-release.apks` (~44MB)
+
+#### Langkah 3: Install AAB ke HP (via ADB + bundletool)
+```bash
+cd C:\project\Mynotes\mynotes\android
+java -jar bundletool-all-1.18.1.jar install-apks --apks=app-release.apks
+```
+
+**Catatan:** Device harus terhubung & USB Debugging ON. Cek dengan `adb devices`.
+
+---
+
+### Build APK/AAB CEPAT (Full command dalam 1 baris)
+
+#### Build APK lalu install langsung:
+```bash
+cd "C:\project\Mynotes\mynotes\android" && ./gradlew app:assembleRelease -x lint -x test -PreactNativeArchitectures=arm64-v8a && adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+#### Build AAB:
+```bash
+cd C:\project\Mynotes\mynotes\android && ./gradlew app:bundleRelease -x lint -x test -PreactNativeArchitectures=arm64-v8a
+```
+
+#### Build AAB + install ke HP (full sequence):
+```bash
+cd C:\project\Mynotes\mynotes\android && \
+  ./gradlew app:bundleRelease -x lint -x test -PreactNativeArchitectures=arm64-v8a && \
+  java -jar bundletool-all-1.18.1.jar build-apks --bundle=app/build/outputs/bundle/release/app-release.aab --output=app-release.apks --ks=app/mynotes-release.keystore --ks-pass=pass:mynotes123 --ks-key-alias=mynotes --key-pass=pass:mynotes123 && \
+  java -jar bundletool-all-1.18.1.jar install-apks --apks=app-release.apks
+```
+
+#### Build APK (semua arsitektur - ukuran besar):
+```bash
+cd C:\project\Mynotes\mynotes\android && ./gradlew app:assembleRelease -x lint -x test
+```
+
+#### Build APK via Expo CLI:
+```bash
+cd C:\project\Mynotes\mynotes && npx expo run:android --variant release
+```
+
+---
 
 ### Build Debug APK
 ```bash
-# Build debug APK
-npx expo run:android --variant debug
-
-# Atau via Gradle
-cd android
-./gradlew app:assembleDebug -x lint -x test
-
-# Lokasi: mynotes/android/app/build/outputs/apk/debug/app-debug.apk
+cd C:\project\Mynotes\mynotes\android && ./gradlew app:assembleDebug -x lint -x test
+# Lokasi: android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+---
+
+### Optimasi Ukuran AAB (sudah diterapkan ✅)
+
+Konfigurasi di `android/gradle.properties`:
+```properties
+reactNativeArchitectures=arm64-v8a
+expo.gif.enabled=false
+EX_DEV_CLIENT_NETWORK_INSPECTOR=false
+expo.useLegacyPackaging=true
+```
+
+Konfigurasi di `android/app/build.gradle` (release block):
+```groovy
+release {
+    minifyEnabled true          # R8 code shrinking
+    shrinkResources true        # Hapus resource tak terpakai
+    proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+    crunchPngs true             # Kompres PNG
+}
+```
+
+Konfigurasi di `android/app/proguard-rules.pro`:
+```pro
+# Remove logging in release
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+```
+
+Perbandingan Ukuran:
+| Format | Ukuran | Keterangan |
+|--------|--------|------------|
+| APK (all archs)  | ~90MB+ | Build awal tanpa optimasi |
+| APK (arm64-v8a)  | ~48MB  | Hanya satu arsitektur |
+| AAB (arm64-v8a)  | ~32MB  | AAB + R8 + shrink + legacy packaging |
+
+---
 
 ### EAS Build (Expo Cloud / Local)
 ```bash
-# Install EAS CLI
 npm install -g eas-cli
-
-# Login Expo (wajib untuk EAS)
 npx eas login
-
-# Build production via EAS Cloud
 npx eas build --platform android --profile production
-
-# Build production LOKAL (hanya macOS/Linux)
-npx eas build --platform android --profile production --local
-
-# Note: --local TIDAK support di Windows
+# --local TIDAK support di Windows
 ```
 
 ### Troubleshooting Build
 ```bash
-# Bersihkan semua cache Gradle
-rm -rf "C:\Users\<user>\.gradle\caches"
+# Bersihkan cache Gradle
+rm -rf "C:\Users\danus\.gradle\caches"
 
 # Hentikan Gradle daemon
 cd android && ./gradlew --stop
@@ -125,7 +204,7 @@ npx expo prebuild --clean
 # Cek error lengkap
 cd android && ./gradlew app:assembleRelease --stacktrace
 
-# Cek file APK
+# Cari file APK
 find android -name "*.apk" -type f
 ```
 

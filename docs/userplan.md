@@ -1,4 +1,8 @@
-saya perlu aplikasi catatan keuangan dan aktifitas keseharian untuk saya pribadi dan tambahkan juga fitur withlist
-untuk database gunakan yang bisa di akses langsung dari react ga perlu backend tambahan
+# User Plan — Aplikasi Catatan Keuangan & Aktifitas Harian
 
-mobile apps menggunakan react expo
+> Status: **FIX**
+
+- Aplikasi catatan keuangan & aktifitas keseharian pribadi
+- Tambahkan fitur wishlist
+- Database lokal (SQLite via Expo) — tidak perlu backend
+- Mobile apps menggunakan React Expo (Expo SDK 56)
