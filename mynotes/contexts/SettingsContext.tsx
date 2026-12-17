@@ -18,13 +18,15 @@ interface SettingsContextType {
   setTheme: (mode: ThemeMode) => void;
   setTabColor: (color: string) => void;
   resolvedTheme: 'light' | 'dark';
+  currencyVersion: number;
+  bumpCurrencyVersion: () => void;
 }
 
 const defaults: Settings = {
   nativeCurrency: 'IDR',
-  displayCurrency: 'USD',
+  displayCurrency: 'IDR',
   theme: 'system',
-  tabColor: '#6366F1',
+  tabColor: '#4F46E5',
 };
 
 const SettingsContext = createContext<SettingsContextType>({
@@ -34,12 +36,16 @@ const SettingsContext = createContext<SettingsContextType>({
   setTheme: () => {},
   setTabColor: () => {},
   resolvedTheme: 'light',
+  currencyVersion: 0,
+  bumpCurrencyVersion: () => {},
 });
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
   const [settings, setSettings] = useState<Settings>(defaults);
   const [loaded, setLoaded] = useState(false);
+  const [currencyVersion, setCurrencyVersion] = useState(0);
+  const bumpCurrencyVersion = () => setCurrencyVersion(v => v + 1);
 
   useEffect(() => {
     AsyncStorage.getItem('@settings').then(str => {
@@ -65,12 +71,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setTabColor = (tabColor: string) => save({ ...settings, tabColor });
 
   const resolvedTheme: 'light' | 'dark' =
-    settings.theme === 'system' ? systemScheme || 'light' : settings.theme;
+    settings.theme === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : settings.theme;
 
   if (!loaded) return null;
 
   return (
-    <SettingsContext.Provider value={{ settings, setNativeCurrency, setDisplayCurrency, setTheme, setTabColor, resolvedTheme }}>
+    <SettingsContext.Provider value={{ settings, setNativeCurrency, setDisplayCurrency, setTheme, setTabColor, resolvedTheme, currencyVersion, bumpCurrencyVersion }}>
       {children}
     </SettingsContext.Provider>
   );

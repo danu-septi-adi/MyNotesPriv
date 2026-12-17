@@ -19,10 +19,12 @@ export default function RootLayout() {
       <Stack screenOptions={{ animation: 'fade', animationDuration: 200 }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
+        <Stack.Screen name="currencies" options={{ headerShown: false }} />
         <Stack.Screen name="categories" options={{ headerShown: false }} />
         <Stack.Screen name="budget" options={{ headerShown: false }} />
         <Stack.Screen name="debts" options={{ headerShown: false }} />
         <Stack.Screen name="trading" options={{ headerShown: false }} />
+        <Stack.Screen name="xauusd-radar" options={{ headerShown: false }} />
         <Stack.Screen name="investing" options={{ headerShown: false }} />
         <Stack.Screen name="reports" options={{ headerShown: false }} />
         <Stack.Screen name="data" options={{ headerShown: false }} />

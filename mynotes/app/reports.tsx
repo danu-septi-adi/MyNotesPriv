@@ -1,176 +1,203 @@
-import { View, Text, StyleSheet, ScrollView, Dimensions, TouchableOpacity, TextInput } from 'react-native';
-import { useState, useCallback } from 'react';
+import { View, Text, ScrollView, Dimensions, TouchableOpacity } from 'react-native';
+import { useState, useCallback, useMemo } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { BarChart, PieChart, LineChart } from 'react-native-chart-kit';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BarChart, PieChart } from 'react-native-chart-kit';
 import db from '../database';
 import { useColors } from '../hooks/useColors';
 import { useCurrency } from '../hooks/useCurrency';
 import { Spacing, BorderRadius, Typography } from '../constants/theme';
+import PeriodFilter from '../components/PeriodFilter';
+import { createDefaultPeriod, getPeriodRange } from '../utils/dateRange';
 
-type PeriodType = 'week' | 'month' | 'custom';
-
-const allMonths = [
-  'Januari','Februari','Maret','April','Mei','Juni',
-  'Juli','Agustus','September','Oktober','November','Desember',
-];
+interface CatNet {
+  name: string;
+  color: string;
+  income: number;
+  expense: number;
+  net: number;
+  count: number;
+}
 
 export default function ReportsScreen() {
-  const { colors } = useColors(); const { format: fmt } = useCurrency(); const c = colors;
-  const sw = Dimensions.get('window').width - 48 < 280 ? 280 : Dimensions.get('window').width - 48;
+  const { colors, shadow } = useColors();
+  const { format: fmt, convert, displayCode } = useCurrency();
+  const insets = useSafeAreaInsets();
+  const c = colors;
+  const sw = Math.max(Dimensions.get('window').width - 48, 280);
 
-  const now = new Date();
-  const currentMonth = now.getMonth() + 1;
-
-  const [periodType, setPeriodType] = useState<PeriodType>('month');
-  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
-  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedWeek, setSelectedWeek] = useState(1);
-  const [customStart, setCustomStart] = useState(now.toISOString().split('T')[0]);
-  const [customEnd, setCustomEnd] = useState(now.toISOString().split('T')[0]);
+  const [period, setPeriod] = useState(() => createDefaultPeriod('month'));
+  const range = useMemo(() => getPeriodRange(period), [period]);
 
   const [dailyLabels, setDailyLabels] = useState<string[]>([]);
   const [dailyIncome, setDailyIncome] = useState<number[]>([]);
   const [dailyExpense, setDailyExpense] = useState<number[]>([]);
-  const [catData, setCatData] = useState<{ name: string; amount: number; color: string; pct: number }[]>([]);
+  const [catExpense, setCatExpense] = useState<{ name: string; amount: number; color: string; pct: number }[]>([]);
+  const [catNets, setCatNets] = useState<CatNet[]>([]);
   const [summary, setSummary] = useState({ income: 0, expense: 0, count: 0 });
 
-  const getDateRange = useCallback(() => {
-    let start: string, end: string;
-    if (periodType === 'month') {
-      const d = new Date(selectedYear, selectedMonth - 1, 1);
-      start = d.toISOString().split('T')[0];
-      const last = new Date(selectedYear, selectedMonth, 0).getDate();
-      end = `${selectedYear}-${String(selectedMonth).padStart(2,'0')}-${last}`;
-    } else if (periodType === 'week') {
-      const first = new Date(selectedYear, selectedMonth - 1, 1);
-      const day1 = first.getDay() || 7;
-      const weekStart = 1 + (selectedWeek - 1) * 7 - (day1 - 1);
-      const startD = new Date(selectedYear, selectedMonth - 1, weekStart);
-      start = startD.toISOString().split('T')[0];
-      const endD = new Date(selectedYear, selectedMonth - 1, weekStart + 6);
-      end = endD.toISOString().split('T')[0];
-    } else {
-      start = customStart; end = customEnd;
-    }
-    return { start, end };
-  }, [periodType, selectedMonth, selectedYear, selectedWeek, customStart, customEnd]);
-
   const loadData = useCallback(() => {
-    const { start, end } = getDateRange();
+    const hasRange = Boolean(range.start && range.end);
+    const params = hasRange ? [range.start!, range.end!] : [];
 
-    const rows = db.getAllSync("SELECT date, SUM(CASE WHEN type='income' THEN amount ELSE 0 END) as inc, SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) as exp, COUNT(*) as cnt FROM transactions WHERE date >= ? AND date <= ? GROUP BY date ORDER BY date", [start, end]) as any[];
-    const totals = db.getAllSync("SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) as inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) as exp, COUNT(*) as cnt FROM transactions WHERE date >= ? AND date <= ?", [start, end]) as any[];
+    const rawRows = db.getAllSync(
+      hasRange
+        ? `SELECT t.date, t.type, COALESCE(t.currency, 'IDR') as currency, t.amount, COALESCE(c.name, 'Lainnya') as cat_name, COALESCE(c.color, '#94A3B8') as cat_color
+           FROM transactions t LEFT JOIN categories c ON t.category_id = c.id
+           WHERE t.date >= ? AND t.date <= ? ORDER BY t.date`
+        : `SELECT t.date, t.type, COALESCE(t.currency, 'IDR') as currency, t.amount, COALESCE(c.name, 'Lainnya') as cat_name, COALESCE(c.color, '#94A3B8') as cat_color
+           FROM transactions t LEFT JOIN categories c ON t.category_id = c.id ORDER BY t.date`,
+      params
+    ) as { date: string; type: string; currency: string; amount: number; cat_name: string; cat_color: string }[];
 
-    setDailyLabels(rows.map((r: any) => r.date.slice(5)));
-    setDailyIncome(rows.map((r: any) => r.inc));
-    setDailyExpense(rows.map((r: any) => r.exp));
-    setSummary({ income: totals[0]?.inc || 0, expense: totals[0]?.exp || 0, count: totals[0]?.cnt || 0 });
+    const dayMap: Record<string, { inc: number; exp: number }> = {};
+    const catMap: Record<string, CatNet> = {};
+    let totalInc = 0;
+    let totalExp = 0;
 
-    const cats = db.getAllSync("SELECT c.name, c.color, SUM(t.amount) as total FROM transactions t LEFT JOIN categories c ON t.category_id = c.id WHERE t.type='expense' AND t.date >= ? AND t.date <= ? GROUP BY t.category_id ORDER BY total DESC LIMIT 5", [start, end]) as any[];
-    const total = cats.reduce((s: number, d: any) => s + d.total, 0);
-    setCatData(cats.map((d: any) => ({
-      name: d.name || 'Lainnya', amount: d.total,
-      color: d.color || '#9CA3AF',
-      pct: total > 0 ? Math.round((d.total / total) * 100) : 0,
-    })));
-  }, [getDateRange]);
+    for (const r of rawRows) {
+      const val = convert(r.amount || 0, r.currency || 'IDR', displayCode);
+      const bucketKey = period.mode === 'year' ? r.date.slice(0, 7) : r.date;
+      if (!dayMap[bucketKey]) dayMap[bucketKey] = { inc: 0, exp: 0 };
+      if (!catMap[r.cat_name]) {
+        catMap[r.cat_name] = { name: r.cat_name, color: r.cat_color, income: 0, expense: 0, net: 0, count: 0 };
+      }
+      if (r.type === 'income') {
+        dayMap[bucketKey].inc += val;
+        totalInc += val;
+        catMap[r.cat_name].income += val;
+        catMap[r.cat_name].net += val;
+      } else if (r.type === 'expense') {
+        dayMap[bucketKey].exp += val;
+        totalExp += val;
+        catMap[r.cat_name].expense += val;
+        catMap[r.cat_name].net -= val;
+      }
+      catMap[r.cat_name].count += 1;
+    }
+
+    const sortedKeys = Object.keys(dayMap).sort();
+    setDailyLabels(sortedKeys.map(k => (period.mode === 'year' ? k.slice(5) : k.slice(5))));
+    setDailyIncome(sortedKeys.map(k => dayMap[k].inc));
+    setDailyExpense(sortedKeys.map(k => dayMap[k].exp));
+    setSummary({ income: totalInc, expense: totalExp, count: rawRows.length });
+
+    const allCats = Object.values(catMap).sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+    setCatNets(allCats);
+
+    const expCats = allCats
+      .filter(x => x.expense > 0)
+      .sort((a, b) => b.expense - a.expense)
+      .slice(0, 6);
+    setCatExpense(
+      expCats.map(d => ({
+        name: d.name,
+        amount: d.expense,
+        color: d.color,
+        pct: totalExp > 0 ? Math.round((d.expense / totalExp) * 100) : 0,
+      }))
+    );
+  }, [range.start, range.end, period.mode, convert, displayCode]);
 
   useFocusEffect(useCallback(() => { loadData(); }, [loadData]));
 
-  const weeksInMonth = () => {
-    const days = new Date(selectedYear, selectedMonth, 0).getDate();
-    const firstDow = new Date(selectedYear, selectedMonth - 1, 1).getDay() || 7;
-    return Math.ceil((days + firstDow - 1) / 7);
-  };
+  const net = summary.income - summary.expense;
+  const isNegative = net < 0;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }}>
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} showsVerticalScrollIndicator={false}>
       {/* Header */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingTop: 56, paddingBottom: Spacing.lg, backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.surfaceBorder }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingTop: insets.top + 12, paddingBottom: Spacing.md, backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.surfaceBorder }}>
         <TouchableOpacity onPress={() => router.back()} style={{ padding: Spacing.xs, minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
           <MaterialCommunityIcons name="arrow-left" size={24} color={c.text} />
         </TouchableOpacity>
-        <Text style={{ ...Typography.h3, color: c.text, flex: 1 }}>Laporan</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={{ ...Typography.h3, color: c.text }}>Laporan</Text>
+          <Text style={{ fontSize: 11, color: c.textMuted }}>{range.label}</Text>
+        </View>
       </View>
 
-      {/* Period Pills */}
-      <View style={{ flexDirection: 'row', padding: Spacing.lg, gap: Spacing.sm }}>
-        {(['week', 'month', 'custom'] as const).map(p => (
-          <TouchableOpacity key={p} style={[s.pill, periodType === p && { backgroundColor: c.primary, borderColor: c.primary }]} onPress={() => setPeriodType(p)}>
-            <Text style={[s.pillText, { color: periodType === p ? '#fff' : c.text }]}>
-              {p === 'week' ? 'Minggu' : p === 'month' ? 'Bulan' : 'Kustom'}
+      {/* Unified Period Filter */}
+      <PeriodFilter value={period} onChange={setPeriod} />
+
+      {/* Net Balance Summary */}
+      <View style={{ paddingHorizontal: Spacing.lg, marginTop: Spacing.sm, marginBottom: Spacing.md }}>
+        <View style={[{ padding: Spacing.lg, borderRadius: BorderRadius.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: isNegative ? c.error + '45' : c.surfaceBorder, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, shadow.sm]}>
+          <View>
+            <Text style={{ fontSize: 12, fontWeight: '600', color: c.textMuted }}>Saldo Periode ({displayCode})</Text>
+            <Text style={{ fontSize: 22, fontWeight: '800', color: isNegative ? c.error : c.success, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>
+              {fmt(net)}
             </Text>
-          </TouchableOpacity>
-        ))}
+          </View>
+          <View style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: BorderRadius.full, backgroundColor: isNegative ? c.errorBg : c.successBg }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: isNegative ? c.error : c.success }}>
+              {isNegative ? 'Defisit' : net > 0 ? 'Surplus' : 'Seimbang'}
+            </Text>
+          </View>
+        </View>
       </View>
-
-      {/* Period Selectors */}
-      {periodType !== 'custom' ? (
-        <View style={{ flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.lg }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Bulan</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {allMonths.map((m, i) => (
-                <TouchableOpacity key={m} style={[s.miniChip, selectedMonth === i + 1 && { backgroundColor: c.primaryBg }]}
-                  onPress={() => setSelectedMonth(i + 1)}>
-                  <Text style={[s.miniChipText, { color: selectedMonth === i + 1 ? c.primary : c.textMuted }]}>{m.slice(0, 3)}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-          <View style={{ width: 80 }}>
-            <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Tahun</Text>
-            <TextInput style={{ borderWidth: 1, borderColor: c.gray200, borderRadius: BorderRadius.sm, padding: 8, fontSize: 14, color: c.text, textAlign: 'center' }}
-              value={String(selectedYear)} onChangeText={t => setSelectedYear(parseInt(t) || selectedYear)} keyboardType="numeric" />
-          </View>
-        </View>
-      ) : (
-        <View style={{ flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.lg }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Dari</Text>
-            <TextInput style={{ borderWidth: 1, borderColor: c.gray200, borderRadius: BorderRadius.sm, padding: 8, fontSize: 14, color: c.text }}
-              value={customStart} onChangeText={setCustomStart} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Sampai</Text>
-            <TextInput style={{ borderWidth: 1, borderColor: c.gray200, borderRadius: BorderRadius.sm, padding: 8, fontSize: 14, color: c.text }}
-              value={customEnd} onChangeText={setCustomEnd} />
-          </View>
-        </View>
-      )}
-
-      {periodType === 'week' && (
-        <View style={{ flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.xs, marginBottom: Spacing.md, flexWrap: 'wrap' }}>
-          {Array.from({ length: weeksInMonth() }, (_, i) => (
-            <TouchableOpacity key={i} style={[s.weekChip, selectedWeek === i + 1 && { backgroundColor: c.primaryBg }]}
-              onPress={() => setSelectedWeek(i + 1)}>
-              <Text style={[s.weekChipText, { color: selectedWeek === i + 1 ? c.primary : c.textMuted }]}>Minggu {i + 1}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
 
       {/* Summary Cards */}
       <View style={{ flexDirection: 'row', gap: Spacing.md, paddingHorizontal: Spacing.lg, marginBottom: Spacing.lg }}>
-        <View style={{ flex: 1, padding: Spacing.lg, borderRadius: BorderRadius.lg, backgroundColor: c.successBg }}>
+        <View style={{ flex: 1, padding: Spacing.md, borderRadius: BorderRadius.lg, backgroundColor: c.successBg }}>
           <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Pemasukan</Text>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: c.success }} numberOfLines={1} adjustsFontSizeToFit>{fmt(summary.income, 'IDR')}</Text>
+          <Text style={{ fontSize: 16, fontWeight: '800', color: c.success }} numberOfLines={1} adjustsFontSizeToFit>{fmt(summary.income)}</Text>
         </View>
-        <View style={{ flex: 1, padding: Spacing.lg, borderRadius: BorderRadius.lg, backgroundColor: c.errorBg }}>
+        <View style={{ flex: 1, padding: Spacing.md, borderRadius: BorderRadius.lg, backgroundColor: c.errorBg }}>
           <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Pengeluaran</Text>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: c.error }} numberOfLines={1} adjustsFontSizeToFit>{fmt(summary.expense, 'IDR')}</Text>
+          <Text style={{ fontSize: 16, fontWeight: '800', color: c.error }} numberOfLines={1} adjustsFontSizeToFit>{fmt(summary.expense)}</Text>
         </View>
-        <View style={{ flex: 1, padding: Spacing.lg, borderRadius: BorderRadius.lg, backgroundColor: c.infoBg }}>
+        <View style={{ flex: 1, padding: Spacing.md, borderRadius: BorderRadius.lg, backgroundColor: c.infoBg }}>
           <Text style={{ fontSize: 11, color: c.textMuted, marginBottom: 4 }}>Transaksi</Text>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: c.info }}>{summary.count}</Text>
+          <Text style={{ fontSize: 16, fontWeight: '800', color: c.info }}>{summary.count}</Text>
+        </View>
+      </View>
+
+      {/* Per-Category Plus / Minus Breakdown */}
+      <View style={{ paddingHorizontal: Spacing.lg, marginBottom: Spacing.lg }}>
+        <Text style={{ ...Typography.smallBold, color: c.text, marginBottom: Spacing.sm }}>Plus / Minus per Kategori</Text>
+        <View style={[{ borderRadius: BorderRadius.lg, padding: Spacing.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.surfaceBorder }, shadow.sm]}>
+          {catNets.length > 0 ? (
+            catNets.map((item, idx) => {
+              const isPos = item.net >= 0;
+              return (
+                <View
+                  key={item.name}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 9,
+                    borderBottomWidth: idx < catNets.length - 1 ? 1 : 0,
+                    borderBottomColor: c.surfaceBorder,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }} />
+                    <View>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: c.text }}>{item.name}</Text>
+                      <Text style={{ fontSize: 11, color: c.textMuted }}>{item.count} transaksi</Text>
+                    </View>
+                  </View>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: isPos ? c.success : c.error }}>
+                    {isPos ? '+' : ''}{fmt(item.net)}
+                  </Text>
+                </View>
+              );
+            })
+          ) : (
+            <Text style={{ fontSize: 13, color: c.textMuted, textAlign: 'center', paddingVertical: 16 }}>
+              Belum ada transaksi pada periode ini
+            </Text>
+          )}
         </View>
       </View>
 
       {/* Bar Chart */}
       <View style={{ paddingHorizontal: Spacing.lg, marginBottom: Spacing.lg }}>
         <Text style={{ ...Typography.smallBold, color: c.text, marginBottom: Spacing.sm }}>Pemasukan vs Pengeluaran</Text>
-        <View style={{ borderRadius: BorderRadius.lg, padding: Spacing.lg, backgroundColor: c.surface, alignItems: 'center' }}>
+        <View style={[{ borderRadius: BorderRadius.lg, padding: Spacing.lg, backgroundColor: c.surface, alignItems: 'center', borderWidth: 1, borderColor: c.surfaceBorder }, shadow.sm]}>
           {dailyLabels.length > 0 ? (
             <BarChart
               data={{
@@ -180,12 +207,19 @@ export default function ReportsScreen() {
                   { data: dailyIncome.length > 0 ? dailyIncome : [0], color: () => c.success },
                 ],
               }}
-              width={sw} height={200}
-              yAxisLabel="" yAxisSuffix=""
+              width={sw}
+              height={200}
+              yAxisLabel=""
+              yAxisSuffix=""
               chartConfig={{
-                backgroundColor: c.surface, backgroundGradientFrom: c.surface, backgroundGradientTo: c.surface,
-                decimalCount: 0, color: () => c.text, labelColor: () => c.textMuted,
-                propsForBackgroundLines: { stroke: c.surfaceBorder }, barPercentage: 0.5,
+                backgroundColor: c.surface,
+                backgroundGradientFrom: c.surface,
+                backgroundGradientTo: c.surface,
+                decimalPlaces: 0,
+                color: () => c.text,
+                labelColor: () => c.textMuted,
+                propsForBackgroundLines: { stroke: c.surfaceBorder },
+                barPercentage: 0.5,
                 propsForLabels: { fontSize: 10 },
               }}
               withCustomBarColorFromData
@@ -203,13 +237,14 @@ export default function ReportsScreen() {
 
       {/* Pie Chart */}
       <View style={{ paddingHorizontal: Spacing.lg, marginBottom: Spacing.xxxl }}>
-        <Text style={{ ...Typography.smallBold, color: c.text, marginBottom: Spacing.sm }}>Pengeluaran per Kategori</Text>
-        <View style={{ borderRadius: BorderRadius.lg, padding: Spacing.lg, backgroundColor: c.surface }}>
-          {catData.length > 0 ? (
+        <Text style={{ ...Typography.smallBold, color: c.text, marginBottom: Spacing.sm }}>Komposisi Pengeluaran</Text>
+        <View style={[{ borderRadius: BorderRadius.lg, padding: Spacing.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.surfaceBorder }, shadow.sm]}>
+          {catExpense.length > 0 ? (
             <>
               <PieChart
-                data={catData.map(d => ({ name: d.name, population: d.amount, color: d.color, legendFontColor: c.text, legendFontSize: 12 }))}
-                width={sw} height={180}
+                data={catExpense.map(d => ({ name: d.name, population: d.amount, color: d.color, legendFontColor: c.text, legendFontSize: 12 }))}
+                width={sw}
+                height={180}
                 chartConfig={{ color: () => c.text }}
                 accessor="population"
                 backgroundColor="transparent"
@@ -217,13 +252,15 @@ export default function ReportsScreen() {
                 absolute
               />
               <View style={{ marginTop: Spacing.md, gap: 6 }}>
-                {catData.map(d => (
+                {catExpense.map(d => (
                   <View key={d.name} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: d.color }} />
                       <Text style={{ fontSize: 13, color: c.text }}>{d.name}</Text>
                     </View>
-                    <Text style={{ fontSize: 12, fontWeight: '600', color: c.text }} numberOfLines={1} adjustsFontSizeToFit>{fmt(d.amount, 'IDR')} ({d.pct}%)</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: c.error }} numberOfLines={1} adjustsFontSizeToFit>
+                      -{fmt(d.amount)} ({d.pct}%)
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -239,12 +276,3 @@ export default function ReportsScreen() {
     </ScrollView>
   );
 }
-
-const s = StyleSheet.create({
-  pill: { flex: 1, paddingVertical: Spacing.md, borderRadius: BorderRadius.md, borderWidth: 2, borderColor: '#E5E7EB', alignItems: 'center', minHeight: 48, justifyContent: 'center' },
-  pillText: { fontSize: 14, fontWeight: '600' },
-  miniChip: { paddingHorizontal: Spacing.md, paddingVertical: 6, borderRadius: BorderRadius.sm, marginRight: 4, minHeight: 36, justifyContent: 'center' },
-  miniChipText: { fontSize: 13, fontWeight: '600' },
-  weekChip: { paddingHorizontal: Spacing.md, paddingVertical: 6, borderRadius: BorderRadius.sm, marginBottom: 4, borderWidth: 1, borderColor: '#E5E7EB' },
-  weekChipText: { fontSize: 12, fontWeight: '600' },
-});

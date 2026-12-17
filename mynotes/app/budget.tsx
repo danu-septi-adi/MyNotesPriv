@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ScrollView } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import db from '../database';
@@ -9,12 +9,16 @@ import { Spacing, BorderRadius, Typography } from '../constants/theme';
 import Button from '../components/Button';
 import Input from '../components/Input';
 import ModalForm from '../components/ModalForm';
+import PeriodFilter from '../components/PeriodFilter';
+import { createDefaultPeriod, getPeriodRange } from '../utils/dateRange';
 
-interface Budget { id: number; category_id: number; amount: number; month: string; category_name?: string; category_color?: string; }
+interface Budget { id: number; category_id: number; amount: number; month: string; currency?: string; category_name?: string; category_color?: string; }
 interface Cat { id: number; name: string; color: string; }
 
 export default function BudgetScreen() {
-  const { colors } = useColors(); const { format: fmt } = useCurrency(); const c = colors;
+  const { colors } = useColors(); const { format: fmt, convert, displayCode, nativeCode } = useCurrency(); const c = colors;
+  const [period, setPeriod] = useState(() => createDefaultPeriod('month'));
+  const range = useMemo(() => getPeriodRange(period), [period]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [cats, setCats] = useState<Cat[]>([]);
   const [modal, setModal] = useState(false);
@@ -39,7 +43,7 @@ export default function BudgetScreen() {
     if (editingId) {
       db.runSync('UPDATE budgets SET category_id=?, amount=?, month=? WHERE id=?', [selCat, a, month, editingId]);
     } else {
-      db.runSync('INSERT INTO budgets (category_id, amount, month) VALUES (?, ?, ?)', [selCat, a, month]);
+      db.runSync('INSERT INTO budgets (category_id, amount, month, currency) VALUES (?, ?, ?, ?)', [selCat, a, month, nativeCode || 'IDR']);
     }
     setModal(false); reset(); load();
   };
@@ -48,29 +52,45 @@ export default function BudgetScreen() {
   const edit = (b: Budget) => { setSelCat(b.category_id); setAmount(b.amount.toString()); setMonth(b.month); setEditingId(b.id); setModal(true); };
   const reset = () => { setSelCat(null); setAmount(''); setMonth(new Date().toISOString().slice(0, 7)); setEditingId(null); setError(''); };
 
-  const getSpent = (catId: number, m: string) => {
-    const r = db.getAllSync("SELECT COALESCE(SUM(amount),0) as t FROM transactions WHERE category_id=? AND strftime('%Y-%m', date)=?", [catId, m]) as any[];
-    return r[0]?.t || 0;
+  const getSpentInDisplay = (catId: number, m: string) => {
+    const rows = db.getAllSync(
+      "SELECT amount, COALESCE(currency, 'IDR') as currency FROM transactions WHERE type='expense' AND category_id=? AND strftime('%Y-%m', date)=?",
+      [catId, m]
+    ) as { amount: number; currency: string }[];
+    return rows.reduce((sum, r) => sum + convert(r.amount || 0, r.currency || 'IDR', displayCode), 0);
   };
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const filteredBudgets = useMemo(() => {
+    if (period.mode === 'all') return budgets;
+    if (period.mode === 'year') return budgets.filter(b => b.month.startsWith(`${period.year}-`));
+    if (period.mode === 'month') return budgets.filter(b => b.month === range.monthKey);
+    if (range.start && range.end) {
+      const sMonth = range.start.slice(0, 7);
+      const eMonth = range.end.slice(0, 7);
+      return budgets.filter(b => b.month >= sMonth && b.month <= eMonth);
+    }
+    return budgets;
+  }, [budgets, period.mode, period.year, range.monthKey, range.start, range.end]);
 
   return (
     <View style={[s.c, { backgroundColor: c.bg }]}>
       <View style={[s.header, { backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
         <TouchableOpacity onPress={() => router.back()} style={s.back}><MaterialCommunityIcons name="arrow-left" size={24} color={c.text} /></TouchableOpacity>
         <Text style={[s.title, { color: c.text }]}>Budget</Text>
-        <TouchableOpacity style={s.back} onPress={() => { reset(); setModal(true); }}><MaterialCommunityIcons name="plus" size={24} color={c.primary} /></TouchableOpacity>
+        <TouchableOpacity style={s.back} onPress={() => { reset(); setMonth(range.monthKey); setModal(true); }}><MaterialCommunityIcons name="plus" size={24} color={c.primary} /></TouchableOpacity>
       </View>
 
+      <PeriodFilter value={period} onChange={setPeriod} />
+
       <FlatList
-        data={budgets.filter(b => b.month === currentMonth)}
+        data={filteredBudgets}
         keyExtractor={i => i.id.toString()}
         contentContainerStyle={s.list}
         renderItem={({ item }) => {
-          const spent = getSpent(item.category_id, item.month);
-          const pct = Math.min((spent / item.amount) * 100, 100);
-          const remaining = item.amount - spent;
+          const budgetInDisplay = convert(item.amount, item.currency || 'IDR', displayCode);
+          const spent = getSpentInDisplay(item.category_id, item.month);
+          const pct = budgetInDisplay > 0 ? Math.min((spent / budgetInDisplay) * 100, 100) : 0;
+          const remaining = budgetInDisplay - spent;
           return (
             <TouchableOpacity style={[s.card, { backgroundColor: c.surface }]} onPress={() => edit(item)}>
               <View style={s.cardTop}>
@@ -81,11 +101,11 @@ export default function BudgetScreen() {
                 <TouchableOpacity onPress={() => del(item.id)} style={s.iconBtn}><MaterialCommunityIcons name="trash-can-outline" size={18} color={c.textMuted} /></TouchableOpacity>
               </View>
               <View style={s.barBg}>
-                <View style={[s.barFill, { width: `${pct}%`, backgroundColor: remaining < 0 ? c.error : remaining < item.amount * 0.2 ? c.warning : c.success }]} />
+                <View style={[s.barFill, { width: `${pct}%`, backgroundColor: remaining < 0 ? c.error : remaining < budgetInDisplay * 0.2 ? c.warning : c.success }]} />
               </View>
               <View style={s.cardBottom}>
-                <Text style={[s.spentText, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(spent, 'IDR')} / {fmt(item.amount, 'IDR')}</Text>
-                <Text style={[s.remainText, { color: remaining < 0 ? c.error : c.textMuted }]} numberOfLines={1} adjustsFontSizeToFit>{remaining < 0 ? `Over ${fmt(Math.abs(remaining), 'IDR')}` : `Sisa ${fmt(remaining, 'IDR')}`}</Text>
+                <Text style={[s.spentText, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(spent)} / {fmt(budgetInDisplay)}</Text>
+                <Text style={[s.remainText, { color: remaining < 0 ? c.error : c.textMuted }]} numberOfLines={1} adjustsFontSizeToFit>{remaining < 0 ? `Over ${fmt(Math.abs(remaining))}` : `Sisa ${fmt(remaining)}`}</Text>
               </View>
             </TouchableOpacity>
           );

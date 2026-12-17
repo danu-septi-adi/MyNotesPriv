@@ -5,7 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import db from '../database';
+import db, { seedDemoData } from '../database';
 import { useColors } from '../hooks/useColors';
 import { useCurrency } from '../hooks/useCurrency';
 import { Spacing, BorderRadius, Typography } from '../constants/theme';
@@ -23,7 +23,8 @@ export default function DataScreen() {
       data[t] = db.getAllSync(`SELECT * FROM ${t}`);
     }
     const json = JSON.stringify(data, null, 2);
-    const path = `${FileSystem.documentDirectory}mynotes_export_${Date.now()}.json`;
+    const docDir = (FileSystem as any).documentDirectory || (FileSystem as any).cacheDirectory || '';
+    const path = `${docDir}mynotes_export_${Date.now()}.json`;
     await FileSystem.writeAsStringAsync(path, json);
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(path, { mimeType: 'application/json' });
@@ -46,7 +47,8 @@ export default function DataScreen() {
         csv += Object.values(r).map(v => `"${v}"`).join(',') + '\n';
       }
     }
-    const path = `${FileSystem.documentDirectory}mynotes_export_${Date.now()}.csv`;
+    const docDir = (FileSystem as any).documentDirectory || (FileSystem as any).cacheDirectory || '';
+    const path = `${docDir}mynotes_export_${Date.now()}.csv`;
     await FileSystem.writeAsStringAsync(path, csv);
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(path, { mimeType: 'text/csv' });
@@ -81,6 +83,23 @@ export default function DataScreen() {
     } catch (e) {
       Alert.alert('Error', 'Gagal import data. Pastikan format file benar.');
     }
+  };
+
+  const loadDemoData = () => {
+    Alert.alert(
+      'Isi Data Demo Lengkap',
+      'Ini akan mengisi seluruh fitur (Transaksi dengan saldo minus, Budget, Hutang/Piutang, Todo, Jurnal, Wishlist, Trading, Investasi, dan Kredensial) dengan data contoh lengkap. Lanjutkan?',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya, Isi Data Demo',
+          onPress: () => {
+            seedDemoData(db, true);
+            Alert.alert('Sukses', 'Data demo lengkap berhasil dimuat!');
+          },
+        },
+      ]
+    );
   };
 
   const resetData = () => {
@@ -159,6 +178,20 @@ export default function DataScreen() {
               <Text style={{ ...Typography.caption, color: c.textMuted }}>JSON format (CSV coming soon)</Text>
             </View>
             <MaterialCommunityIcons name="upload" size={20} color={c.textMuted} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={{ borderRadius: BorderRadius.lg, backgroundColor: c.surface, overflow: 'hidden' }}>
+          <Text style={{ ...Typography.smallBold, color: c.primary, padding: Spacing.lg, paddingBottom: 0 }}>Data Testing / Demo</Text>
+          <TouchableOpacity style={s.item} onPress={loadDemoData}>
+            <View style={[s.icon, { backgroundColor: c.primaryBg }]}>
+              <MaterialCommunityIcons name="database-plus-outline" size={22} color={c.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ ...Typography.smallBold, color: c.text }}>Isi Data Demo Lengkap</Text>
+              <Text style={{ ...Typography.caption, color: c.textMuted }}>Muat ulang data contoh lengkap di semua menu</Text>
+            </View>
+            <MaterialCommunityIcons name="chevron-right" size={20} color={c.textMuted} />
           </TouchableOpacity>
         </View>
 

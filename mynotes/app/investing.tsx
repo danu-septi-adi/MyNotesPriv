@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import db from '../database';
@@ -10,12 +10,16 @@ import Button from '../components/Button';
 import Input from '../components/Input';
 import ModalForm from '../components/ModalForm';
 import DatePicker from '../components/DatePicker';
+import PeriodFilter from '../components/PeriodFilter';
+import { createDefaultPeriod, getPeriodRange } from '../utils/dateRange';
 import { fetchCryptoPrice, fetchGoldPrice, fetchStockPrice } from '../services/api';
 
 interface Invest { id: number; asset_name: string; asset_type: string; units: number; buy_price: number; total_invest: number; current_price: number | null; note: string; date: string; currency: string; }
 
 export default function InvestingScreen() {
-  const { colors } = useColors(); const { format: fmt, code } = useCurrency(); const c = colors;
+  const { colors } = useColors(); const { format: fmt, convert, displayCode, nativeCode, allCurrencies } = useCurrency(); const c = colors;
+  const [period, setPeriod] = useState(() => createDefaultPeriod('all'));
+  const range = useMemo(() => getPeriodRange(period), [period]);
   const [items, setItems] = useState<Invest[]>([]);
   const [modal, setModal] = useState(false);
   const [assetName, setAssetName] = useState(''); const [assetType, setAssetType] = useState('crypto');
@@ -26,20 +30,30 @@ export default function InvestingScreen() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [assetCurrency, setAssetCurrency] = useState('IDR');
 
-  const load = useCallback(() => setItems(db.getAllSync('SELECT * FROM investings ORDER BY date DESC') as Invest[]), []);
-  useFocusEffect(useCallback(() => { load(); }, []));
+  const load = useCallback(() => {
+    const hasRange = Boolean(range.start && range.end);
+    setItems(
+      db.getAllSync(
+        hasRange
+          ? 'SELECT * FROM investings WHERE date >= ? AND date <= ? ORDER BY date DESC'
+          : 'SELECT * FROM investings ORDER BY date DESC',
+        hasRange ? [range.start!, range.end!] : []
+      ) as Invest[]
+    );
+  }, [range.start, range.end]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const save = () => {
     setError('');
     if (!assetName.trim()) { setError('Nama aset wajib'); return; }
     if (!units || !buyPrice) { setError('Units & buy price wajib'); return; }
-    const total = totalInvest || (parseFloat(units) * parseFloat(buyPrice));
+    const total = totalInvest ? parseFloat(totalInvest) : (parseFloat(units) * parseFloat(buyPrice));
     if (editingId) {
       db.runSync('UPDATE investings SET asset_name=?, asset_type=?, units=?, buy_price=?, total_invest=?, note=?, date=?, currency=? WHERE id=?',
-        [assetName, assetType, parseFloat(units), parseFloat(buyPrice), parseFloat(total), note, date, assetCurrency, editingId]);
+        [assetName, assetType, parseFloat(units), parseFloat(buyPrice), total, note, date, assetCurrency, editingId]);
     } else {
       db.runSync('INSERT INTO investings (asset_name, asset_type, units, buy_price, total_invest, current_price, note, date, currency) VALUES (?,?,?,?,?,?,?,?,?)',
-        [assetName, assetType, parseFloat(units), parseFloat(buyPrice), parseFloat(total), null, note, date, assetCurrency]);
+        [assetName, assetType, parseFloat(units), parseFloat(buyPrice), total, null, note, date, assetCurrency]);
     }
     setModal(false); reset(); load();
   };
@@ -57,26 +71,27 @@ export default function InvestingScreen() {
     setUpdating(true);
     const nameMap: Record<string, string> = { usdt: 'tether', usdc: 'usd-coin', bnb: 'bnb', xrp: 'ripple', eth: 'ethereum', sol: 'solana', btc: 'bitcoin' };
     for (const item of items) {
+      const targetCur = item.currency || 'IDR';
       if (item.asset_type === 'crypto' || item.asset_type === 'bitcoin') {
         const n = item.asset_name.toLowerCase().trim();
         const id = nameMap[n] || n.replace(/\s+/g, '-');
-        const prices = await fetchCryptoPrice([id], code);
+        const prices = await fetchCryptoPrice([id], targetCur);
         if (prices[id] && prices[id] > 0) db.runSync('UPDATE investings SET current_price = ? WHERE id = ?', [prices[id], item.id]);
       } else if (item.asset_type === 'gold') {
-        const price = await fetchGoldPrice(code);
+        const price = await fetchGoldPrice(targetCur);
         if (price > 0) db.runSync('UPDATE investings SET current_price = ? WHERE id = ?', [price, item.id]);
       } else if (item.asset_type === 'stock') {
         const symbol = item.asset_name.toUpperCase().trim();
         const price = await fetchStockPrice(symbol + '.JK');
-        if (price > 0) db.runSync('UPDATE investings SET current_price = ? WHERE id = ?', [price, item.id]);
+        if (price > 0) db.runSync('UPDATE investings SET current_price = ? WHERE id = ?', [convert(price, 'IDR', targetCur), item.id]);
       }
     }
     setUpdating(false);
     load();
   };
 
-  const totalInvested = items.reduce((s, i) => s + i.total_invest, 0);
-  const totalCurrent = items.reduce((s, i) => s + ((i.current_price || i.buy_price) * i.units), 0);
+  const totalInvested = items.reduce((s, i) => s + convert(i.total_invest || 0, i.currency || 'IDR', displayCode), 0);
+  const totalCurrent = items.reduce((s, i) => s + convert((i.current_price || i.buy_price) * i.units, i.currency || 'IDR', displayCode), 0);
 
   const types = ['crypto', 'gold', 'stock', 'other'];
   const typeIcons: Record<string, string> = { crypto: 'bitcoin', gold: 'gold', stock: 'chart-line', other: 'dots-horizontal' };
@@ -89,10 +104,12 @@ export default function InvestingScreen() {
         <TouchableOpacity style={st.back} onPress={() => { reset(); setModal(true); }}><MaterialCommunityIcons name="plus" size={24} color={c.primary} /></TouchableOpacity>
       </View>
 
+      <PeriodFilter value={period} onChange={setPeriod} />
+
       <View style={[st.sumRow, { backgroundColor: c.surface }]}>
-        <View style={st.sumItem}><Text style={[st.sumLabel, { color: c.textMuted }]}>Total</Text><Text style={[st.sumVal, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalInvested, 'IDR')}</Text></View>
+        <View style={st.sumItem}><Text style={[st.sumLabel, { color: c.textMuted }]}>Total</Text><Text style={[st.sumVal, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalInvested)}</Text></View>
         <View style={[st.div, { backgroundColor: c.surfaceBorder }]} />
-        <View style={st.sumItem}><Text style={[st.sumLabel, { color: c.textMuted }]}>Nilai Kini</Text><Text style={[st.sumVal, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalCurrent, 'IDR')}</Text></View>
+        <View style={st.sumItem}><Text style={[st.sumLabel, { color: c.textMuted }]}>Nilai Kini</Text><Text style={[st.sumVal, { color: totalCurrent >= totalInvested ? c.success : c.error }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalCurrent)}</Text></View>
       </View>
 
       <TouchableOpacity style={[st.updateBtn, { backgroundColor: c.primaryBg, borderColor: c.primary }]} onPress={updatePrices} disabled={updating}>
@@ -110,7 +127,7 @@ export default function InvestingScreen() {
             <View style={[st.card, { backgroundColor: c.surface }]}>
               <View style={st.cardTop}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flex: 1 }}>
-                  <MaterialCommunityIcons name={typeIcons[item.asset_type] || 'dots-horizontal'} size={20} color={c.primary} />
+                  <MaterialCommunityIcons name={(typeIcons[item.asset_type] || 'dots-horizontal') as any} size={20} color={c.primary} />
                   <View>
                     <Text style={[st.assetName, { color: c.text }]}>{item.asset_name}</Text>
                     <Text style={[st.assetType, { color: c.textMuted }]}>{item.asset_type}{hasLive ? ' • Live' : ''}</Text>
@@ -123,7 +140,7 @@ export default function InvestingScreen() {
               </View>
               <View style={st.detailRow}>
                 <Text style={[st.detail, { color: c.textMuted }]} numberOfLines={1} adjustsFontSizeToFit>{item.units} unit @ {fmt(item.buy_price, cur)}</Text>
-                <Text style={[st.plText, { color: profit >= 0 ? c.success : c.error }]} numberOfLines={1} adjustsFontSizeToFit>{profit >= 0 ? '+' : ''}{fmt(profit, cur)}</Text>
+                <Text style={[st.plText, { color: profit >= 0 ? c.success : c.error }]} numberOfLines={1} adjustsFontSizeToFit>{profit > 0 ? '+' : ''}{fmt(profit, cur)}</Text>
               </View>
               {hasLive ? (
                 <View style={st.liveRow}>
@@ -162,10 +179,10 @@ export default function InvestingScreen() {
         <View style={{ paddingHorizontal: Spacing.lg, marginBottom: Spacing.md }}>
           <Text style={{ fontSize: 13, fontWeight: '600', color: c.textSecondary, marginBottom: 6 }}>Mata Uang Aset</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {['IDR', 'USD', 'SGD', 'MYR', 'EUR', 'GBP'].map(cur => (
-              <TouchableOpacity key={cur} style={[st.chip, assetCurrency === cur && { backgroundColor: c.primaryBg, borderColor: c.primary }]}
-                onPress={() => setAssetCurrency(cur)}>
-                <Text style={[st.chipText, { color: assetCurrency === cur ? c.primary : c.textMuted }]}>{cur}</Text>
+            {allCurrencies.map(cur => (
+              <TouchableOpacity key={cur.code} style={[st.chip, { paddingHorizontal: 14, marginRight: 6 }, assetCurrency === cur.code && { backgroundColor: c.primaryBg, borderColor: c.primary }]}
+                onPress={() => setAssetCurrency(cur.code)}>
+                <Text style={[st.chipText, { color: assetCurrency === cur.code ? c.primary : c.textMuted }]}>{cur.code}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>

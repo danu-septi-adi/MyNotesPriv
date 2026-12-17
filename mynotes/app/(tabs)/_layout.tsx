@@ -4,7 +4,14 @@ import { useSettings } from '../../contexts/SettingsContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LightColors, DarkColors } from '../../constants/theme';
 
-const tabConfig: Record<string, { label: string; focused: string; unfocused: string }> = {
+const tabConfig: Record<
+  string,
+  {
+    label: string;
+    focused: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+    unfocused: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  }
+> = {
   index: { label: 'Home', focused: 'home', unfocused: 'home-outline' },
   finance: { label: 'Finance', focused: 'wallet', unfocused: 'wallet-outline' },
   activities: { label: 'Aktifitas', focused: 'clipboard-list', unfocused: 'clipboard-list-outline' },
@@ -17,8 +24,9 @@ export default function TabLayout() {
   const { settings, resolvedTheme } = useSettings();
   const base = resolvedTheme === 'dark' ? DarkColors : LightColors;
   const activeColor = settings.tabColor || base.primary;
-  const bg = resolvedTheme === 'dark' ? '#18181B' : '#FFFFFF';
-  const inactiveColor = resolvedTheme === 'dark' ? '#A1A1AA' : '#9CA3AF';
+  const bg = base.surface;
+  const border = base.surfaceBorder;
+  const inactiveColor = base.textMuted;
 
   return (
     <Tabs
@@ -28,15 +36,20 @@ export default function TabLayout() {
         tabBarInactiveTintColor: inactiveColor,
         tabBarStyle: {
           backgroundColor: bg,
-          borderTopWidth: 0,
-          elevation: 8,
-          height: 56 + Math.max(insets.bottom, 8),
+          borderTopWidth: 1,
+          borderTopColor: border,
+          elevation: 10,
+          height: 60 + Math.max(insets.bottom, 8),
           paddingBottom: Math.max(insets.bottom, 8) + 4,
           paddingTop: 6,
         },
+        tabBarItemStyle: {
+          borderRadius: 12,
+          marginHorizontal: 2,
+        },
         tabBarLabelStyle: {
           fontSize: 11,
-          fontWeight: '600',
+          fontWeight: '700',
         },
       }}>
       {Object.entries(tabConfig).map(([name, cfg]) => (
@@ -45,11 +58,11 @@ export default function TabLayout() {
           name={name}
           options={{
             title: cfg.label,
-            tabBarIcon: ({ focused }) => (
+            tabBarIcon: ({ focused, color }) => (
               <MaterialCommunityIcons
                 name={focused ? cfg.focused : cfg.unfocused}
                 size={24}
-                color={focused ? activeColor : inactiveColor}
+                color={color || (focused ? activeColor : inactiveColor)}
               />
             ),
           }}

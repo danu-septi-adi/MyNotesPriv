@@ -5,13 +5,13 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ColorPicker from 'react-native-wheel-color-picker';
 import { useSettings } from '../contexts/SettingsContext';
 import { useColors } from '../hooks/useColors';
-import { currencies } from '../constants/currencies';
+import { useCurrency } from '../hooks/useCurrency';
 import { Spacing, BorderRadius, Typography } from '../constants/theme';
 import { syncRates } from '../services/rates';
 
 export default function SettingsScreen() {
   const { settings, setNativeCurrency, setDisplayCurrency, setTheme, setTabColor } = useSettings();
-  const { colors } = useColors(); const c = colors;
+  const { colors } = useColors(); const { allCurrencies, bumpCurrencyVersion } = useCurrency(); const c = colors;
   const [colorModal, setColorModal] = useState(false);
   const [tempColor, setTempColor] = useState(settings.tabColor);
   const [syncing, setSyncing] = useState(false);
@@ -25,6 +25,7 @@ export default function SettingsScreen() {
   const handleSyncRates = async () => {
     setSyncing(true);
     await syncRates();
+    bumpCurrencyVersion();
     setSyncing(false);
   };
 
@@ -55,20 +56,25 @@ export default function SettingsScreen() {
         </View>
 
         {/* Native Currency */}
-        <Text style={[st.sectionTitle, { color: c.textSecondary }]}>Mata Uang Asli (Native)</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: Spacing.xl }}>
+          <Text style={[st.sectionTitle, { color: c.textSecondary, marginTop: 0 }]}>Mata Uang Asli (Native)</Text>
+          <TouchableOpacity onPress={() => router.push('/currencies')}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: c.primary }}>+ Kustom & Kalkulator</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={[st.sectionDesc, { color: c.textMuted }]}>Mata uang yang kamu gunakan sehari-hari untuk transaksi</Text>
         <View style={[st.card, { backgroundColor: c.surface }]}>
-          {currencies.map((cur, i) => (
+          {allCurrencies.map((cur, i) => (
             <TouchableOpacity key={cur.code}
-              style={[st.row, i < currencies.length - 1 && { borderBottomWidth: 1, borderBottomColor: c.surfaceBorder }]}
+              style={[st.row, i < allCurrencies.length - 1 && { borderBottomWidth: 1, borderBottomColor: c.surfaceBorder }]}
               onPress={() => setNativeCurrency(cur.code)}>
               <View style={st.rowLeft}>
-                <View style={[st.flag, { backgroundColor: c.primaryBg }]}>
-                  <Text style={[st.flagText, { color: c.primary }]}>{cur.symbol}</Text>
+                <View style={[st.flag, { backgroundColor: cur.isCustom ? c.warningBg : c.primaryBg }]}>
+                  <Text style={[st.flagText, { color: cur.isCustom ? c.warning : c.primary }]}>{cur.symbol}</Text>
                 </View>
                 <View>
                   <Text style={[st.rowLabel, { color: c.text }]}>{cur.code} - {cur.name}</Text>
-                  <Text style={[st.rowSub, { color: c.textMuted }]}>Contoh: {cur.symbol}1.000</Text>
+                  <Text style={[st.rowSub, { color: c.textMuted }]}>{cur.isCustom ? 'Mata Uang Kustom' : `Contoh: ${cur.symbol}1.000`}</Text>
                 </View>
               </View>
               {settings.nativeCurrency === cur.code && <MaterialCommunityIcons name="check-circle" size={22} color={c.primary} />}
@@ -80,17 +86,17 @@ export default function SettingsScreen() {
         <Text style={[st.sectionTitle, { color: c.textSecondary }]}>Mata Uang Tampilan (Display)</Text>
         <Text style={[st.sectionDesc, { color: c.textMuted }]}>Semua nominal akan dikonversi ke mata uang ini. Jika sama dengan native, tidak ada konversi.</Text>
         <View style={[st.card, { backgroundColor: c.surface }]}>
-          {currencies.map((cur, i) => (
+          {allCurrencies.map((cur, i) => (
             <TouchableOpacity key={cur.code}
-              style={[st.row, i < currencies.length - 1 && { borderBottomWidth: 1, borderBottomColor: c.surfaceBorder }]}
+              style={[st.row, i < allCurrencies.length - 1 && { borderBottomWidth: 1, borderBottomColor: c.surfaceBorder }]}
               onPress={() => setDisplayCurrency(cur.code)}>
               <View style={st.rowLeft}>
-                <View style={[st.flag, { backgroundColor: c.primaryBg }]}>
-                  <Text style={[st.flagText, { color: c.primary }]}>{cur.symbol}</Text>
+                <View style={[st.flag, { backgroundColor: cur.isCustom ? c.warningBg : c.primaryBg }]}>
+                  <Text style={[st.flagText, { color: cur.isCustom ? c.warning : c.primary }]}>{cur.symbol}</Text>
                 </View>
                 <View>
                   <Text style={[st.rowLabel, { color: c.text }]}>{cur.code} - {cur.name}</Text>
-                  <Text style={[st.rowSub, { color: c.textMuted }]}>Contoh: {cur.symbol}1.000</Text>
+                  <Text style={[st.rowSub, { color: c.textMuted }]}>{cur.isCustom ? 'Mata Uang Kustom' : `Contoh: ${cur.symbol}1.000`}</Text>
                 </View>
               </View>
               {settings.displayCurrency === cur.code && <MaterialCommunityIcons name="check-circle" size={22} color={c.primary} />}

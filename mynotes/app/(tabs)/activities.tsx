@@ -1,7 +1,8 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ScrollView } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import db from '../../database';
 import { useColors } from '../../hooks/useColors';
 import { Spacing, BorderRadius, Typography } from '../../constants/theme';
@@ -9,12 +10,16 @@ import Button from '../../components/Button';
 import Input from '../../components/Input';
 import ModalForm from '../../components/ModalForm';
 import DatePicker from '../../components/DatePicker';
+import PeriodFilter from '../../components/PeriodFilter';
+import { createDefaultPeriod, getPeriodRange } from '../../utils/dateRange';
 
 interface Todo { id: number; title: string; description: string; status: string; priority: string; due_date: string; }
 interface Journal { id: number; date: string; content: string; mood: string; }
 
 export default function ActivitiesScreen() {
-  const { colors } = useColors(); const c = colors;
+  const { colors } = useColors(); const insets = useSafeAreaInsets(); const c = colors;
+  const [period, setPeriod] = useState(() => createDefaultPeriod('month'));
+  const range = useMemo(() => getPeriodRange(period), [period]);
   const [tab, setTab] = useState<'todo' | 'journal'>('todo');
   const [todos, setTodos] = useState<Todo[]>([]);
   const [journals, setJournals] = useState<Journal[]>([]);
@@ -28,11 +33,27 @@ export default function ActivitiesScreen() {
   const [error, setError] = useState('');
 
   const loadData = useCallback(() => {
-    if (tab === 'todo') setTodos(db.getAllSync(`SELECT * FROM todos ORDER BY CASE status WHEN 'pending' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END, CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END, due_date ASC LIMIT 50`) as Todo[]);
-    else setJournals(db.getAllSync('SELECT * FROM journals ORDER BY date DESC LIMIT 30') as Journal[]);
-  }, [tab]);
+    const hasRange = Boolean(range.start && range.end);
+    const params = hasRange ? [range.start!, range.end!] : [];
+    setTodos(
+      db.getAllSync(
+        hasRange
+          ? `SELECT * FROM todos WHERE date(due_date) >= date(?) AND date(due_date) <= date(?) ORDER BY CASE status WHEN 'pending' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END, CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END, due_date ASC`
+          : `SELECT * FROM todos ORDER BY CASE status WHEN 'pending' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END, CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END, due_date ASC LIMIT 100`,
+        params
+      ) as Todo[]
+    );
+    setJournals(
+      db.getAllSync(
+        hasRange
+          ? `SELECT * FROM journals WHERE date >= ? AND date <= ? ORDER BY date DESC`
+          : `SELECT * FROM journals ORDER BY date DESC LIMIT 100`,
+        params
+      ) as Journal[]
+    );
+  }, [range.start, range.end]);
 
-  useFocusEffect(useCallback(() => { loadData(); }, []));
+  useFocusEffect(useCallback(() => { loadData(); }, [loadData]));
 
   const addTodo = () => { setError(''); if (!title.trim()) { setError('Judul wajib diisi'); return; } db.runSync('INSERT INTO todos (title, description, status, priority, due_date) VALUES (?,?,?,?,?)', [title, desc, 'pending', priority, dueDate]); setTodoModal(false); setTitle(''); setDesc(''); setPriority('medium'); setError(''); loadData(); };
   const updateStatus = (id: number, s: string) => { const map: Record<string, string> = { pending: 'in_progress', in_progress: 'completed', completed: 'pending' }; db.runSync('UPDATE todos SET status=? WHERE id=?', [map[s]||'pending', id]); loadData(); };
@@ -48,10 +69,12 @@ export default function ActivitiesScreen() {
 
   return (
     <View style={[st.c, { backgroundColor: c.bg }]}>
-      <View style={[st.header, { backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
-        <View><Text style={[st.title, { color: c.text }]}>Aktifitas</Text><Text style={[st.sub, { color: c.textMuted }]}>{tab === 'todo' ? `${todos.length} todo` : `${journals.length} jurnal`}</Text></View>
+      <View style={[st.header, { paddingTop: insets.top + 14, backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
+        <View><Text style={[st.title, { color: c.text }]}>Aktifitas</Text><Text style={[st.sub, { color: c.textMuted }]}>{tab === 'todo' ? `${todos.length} todo` : `${journals.length} jurnal`} • {range.label}</Text></View>
         <TouchableOpacity style={[st.fab, { backgroundColor: c.primary }]} onPress={() => tab === 'todo' ? setTodoModal(true) : setJournalModal(true)}><MaterialCommunityIcons name="plus" size={28} color="#fff" /></TouchableOpacity>
       </View>
+
+      <PeriodFilter value={period} onChange={setPeriod} />
 
       <View style={[st.tabRow, { backgroundColor: c.surface }]}>
         {(['todo', 'journal'] as const).map(t => (

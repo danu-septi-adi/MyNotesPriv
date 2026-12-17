@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '../../hooks/useColors';
 import { Spacing, BorderRadius, Typography } from '../../constants/theme';
 
@@ -9,6 +10,7 @@ const sections = [
     title: 'Keuangan',
     items: [
       { icon: 'shape-outline', label: 'Kelola Kategori', route: '/categories' as const, color: '#6366F1' },
+      { icon: 'currency-usd', label: 'Mata Uang & Kalkulator', route: '/currencies' as const, color: '#059669' },
       { icon: 'chart-pie', label: 'Laporan & Grafik', route: '/reports' as const, color: '#3B82F6' },
       { icon: 'calculator-variant', label: 'Budget Management', route: '/budget' as const, color: '#F59E0B' },
       { icon: 'handshake', label: 'Hutang/Piutang', route: '/debts' as const, color: '#10B981' },
@@ -17,6 +19,7 @@ const sections = [
   {
     title: 'Investasi',
     items: [
+      { icon: 'radar', label: 'FX Radar XAUUSD', route: '/xauusd-radar' as const, color: '#D97706' },
       { icon: 'trending-up', label: 'Jurnal Trading', route: '/trading' as const, color: '#10B981' },
       { icon: 'chart-line', label: 'Jurnal Investing', route: '/investing' as const, color: '#3B82F6' },
     ],
@@ -32,12 +35,13 @@ const sections = [
 ];
 
 export default function ProfileScreen() {
-  const { colors } = useColors();
+  const { colors, shadow } = useColors();
+  const insets = useSafeAreaInsets();
   const c = colors;
 
   return (
-    <ScrollView style={[st.c, { backgroundColor: c.bg }]}>
-      <View style={[st.header, { backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
+    <ScrollView style={[st.c, { backgroundColor: c.bg }]} showsVerticalScrollIndicator={false}>
+      <View style={[st.header, { paddingTop: insets.top + 16, backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
         <View style={st.avatarRow}>
           <View style={[st.avatar, { backgroundColor: c.primaryBg }]}>
             <MaterialCommunityIcons name="account" size={40} color={c.primary} />
@@ -52,7 +56,7 @@ export default function ProfileScreen() {
       {sections.map((section) => (
         <View key={section.title} style={st.section}>
           <Text style={[st.sectionTitle, { color: c.textSecondary }]}>{section.title}</Text>
-          <View style={[st.card, { backgroundColor: c.surface }]}>
+          <View style={[st.card, { backgroundColor: c.surface, borderColor: c.surfaceBorder, borderWidth: 1 }, shadow.sm]}>
             {section.items.map((item, i) => (
               <TouchableOpacity
                 key={i}

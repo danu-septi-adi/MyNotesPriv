@@ -1,7 +1,8 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import db from '../../database';
 import { useColors } from '../../hooks/useColors';
 import { useCurrency } from '../../hooks/useCurrency';
@@ -9,11 +10,15 @@ import { Spacing, BorderRadius, Typography } from '../../constants/theme';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
 import ModalForm from '../../components/ModalForm';
+import PeriodFilter from '../../components/PeriodFilter';
+import { createDefaultPeriod, getPeriodRange } from '../../utils/dateRange';
 
-interface Wish { id: number; name: string; price: number; priority: string; target_amount: number; saved_amount: number; note: string; }
+interface Wish { id: number; name: string; price: number; priority: string; target_amount: number; saved_amount: number; note: string; currency?: string; }
 
 export default function WishlistScreen() {
-  const { colors } = useColors(); const { format: fmt } = useCurrency(); const c = colors;
+  const { colors, shadow } = useColors(); const { format: fmt, convert, displayCode, nativeCode } = useCurrency(); const insets = useSafeAreaInsets(); const c = colors;
+  const [period, setPeriod] = useState(() => createDefaultPeriod('all'));
+  const range = useMemo(() => getPeriodRange(period), [period]);
   const [items, setItems] = useState<Wish[]>([]);
   const [modal, setModal] = useState(false);
   const [name, setName] = useState(''); const [price, setPrice] = useState('');
@@ -21,34 +26,46 @@ export default function WishlistScreen() {
   const [tAmount, setTAmount] = useState(''); const [saved, setSaved] = useState('0'); const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
-  const load = useCallback(() => setItems(db.getAllSync('SELECT * FROM wishlists ORDER BY price DESC LIMIT 50') as Wish[]), []);
-  useFocusEffect(useCallback(() => { load(); }, []));
+  const load = useCallback(() => {
+    const hasRange = Boolean(range.start && range.end);
+    setItems(
+      db.getAllSync(
+        hasRange
+          ? `SELECT * FROM wishlists WHERE date(created_at) >= date(?) AND date(created_at) <= date(?) ORDER BY price DESC`
+          : `SELECT * FROM wishlists ORDER BY price DESC LIMIT 100`,
+        hasRange ? [range.start!, range.end!] : []
+      ) as Wish[]
+    );
+  }, [range.start, range.end]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const add = () => { setError(''); if (!name.trim()) { setError('Nama barang wajib'); return; } if (!price) { setError('Harga wajib'); return; } db.runSync('INSERT INTO wishlists (name,price,priority,target_amount,saved_amount,note) VALUES (?,?,?,?,?,?)', [name, parseFloat(price), priority, tAmount ? parseFloat(tAmount) : null, parseFloat(saved||'0'), note]); setModal(false); reset(); load(); };
+  const add = () => { setError(''); if (!name.trim()) { setError('Nama barang wajib'); return; } if (!price) { setError('Harga wajib'); return; } db.runSync('INSERT INTO wishlists (name,price,priority,target_amount,saved_amount,note,currency) VALUES (?,?,?,?,?,?,?)', [name, parseFloat(price), priority, tAmount ? parseFloat(tAmount) : null, parseFloat(saved||'0'), note, nativeCode || 'IDR']); setModal(false); reset(); load(); };
   const del = (id: number) => { db.runSync('DELETE FROM wishlists WHERE id=?', [id]); load(); };
   const reset = () => { setName(''); setPrice(''); setPriority('later'); setTAmount(''); setSaved('0'); setNote(''); setError(''); };
 
   const pLabel = (p: string) => p === 'urgent' ? 'Mendesak' : p === 'later' ? 'Nanti' : 'Nabung';
   const pColor = (p: string) => p === 'urgent' ? c.error : p === 'later' ? c.textMuted : c.warning;
   const pIcon = (p: string) => p === 'urgent' ? 'fire' : p === 'later' ? 'clock-outline' : 'piggy-bank';
-  const totalWish = items.reduce((s, i) => s + i.price, 0);
-  const totalSaved = items.reduce((s, i) => s + (i.saved_amount || 0), 0);
+  const totalWish = items.reduce((s, i) => s + convert(i.price || 0, i.currency || 'IDR', displayCode), 0);
+  const totalSaved = items.reduce((s, i) => s + convert(i.saved_amount || 0, i.currency || 'IDR', displayCode), 0);
 
   return (
     <View style={[st.c, { backgroundColor: c.bg }]}>
-      <View style={[st.header, { backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
-        <View><Text style={[st.title, { color: c.text }]}>Wishlist</Text><Text style={[st.sub, { color: c.textMuted }]}>{items.length} barang impian</Text></View>
+      <View style={[st.header, { paddingTop: insets.top + 14, backgroundColor: c.surface, borderBottomColor: c.surfaceBorder }]}>
+        <View><Text style={[st.title, { color: c.text }]}>Wishlist</Text><Text style={[st.sub, { color: c.textMuted }]}>{items.length} barang • {range.label}</Text></View>
         <TouchableOpacity style={[st.fab, { backgroundColor: c.primary }]} onPress={() => setModal(true)}><MaterialCommunityIcons name="plus" size={28} color="#fff" /></TouchableOpacity>
       </View>
 
+      <PeriodFilter value={period} onChange={setPeriod} />
+
       <View style={st.sumRow}>
-        <View style={[st.sumCard, { backgroundColor: c.primaryBg }]}><Text style={[st.sumVal, { color: c.primary }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalWish, 'IDR')}</Text><Text style={[st.sumLabel, { color: c.textMuted }]}>Total Impian</Text></View>
-        <View style={[st.sumCard, { backgroundColor: c.successBg }]}><Text style={[st.sumVal, { color: c.success }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalSaved, 'IDR')}</Text><Text style={[st.sumLabel, { color: c.textMuted }]}>Terkumpul</Text></View>
+        <View style={[st.sumCard, { backgroundColor: c.primaryBg }]}><Text style={[st.sumVal, { color: c.primary }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalWish)}</Text><Text style={[st.sumLabel, { color: c.textMuted }]}>Total Impian</Text></View>
+        <View style={[st.sumCard, { backgroundColor: c.successBg }]}><Text style={[st.sumVal, { color: c.success }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalSaved)}</Text><Text style={[st.sumLabel, { color: c.textMuted }]}>Terkumpul</Text></View>
       </View>
 
       <FlatList data={items} keyExtractor={i => i.id.toString()} contentContainerStyle={st.list}
         renderItem={({ item }) => (
-          <View style={[st.card, { backgroundColor: c.surface }]}>
+          <View style={[st.card, { backgroundColor: c.surface, borderColor: c.surfaceBorder, borderWidth: 1 }, shadow.sm]}>
             <View style={st.cardTop}>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.xs }}>
@@ -59,7 +76,7 @@ export default function WishlistScreen() {
               </View>
               <TouchableOpacity onPress={() => del(item.id)} style={st.iconBtn}><MaterialCommunityIcons name="trash-can-outline" size={18} color={c.textMuted} /></TouchableOpacity>
             </View>
-            <View style={st.priceRow}><Text style={[st.priceLabel, { color: c.textMuted }]}>Target</Text><Text style={[st.priceVal, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(item.price, 'IDR')}</Text></View>
+            <View style={st.priceRow}><Text style={[st.priceLabel, { color: c.textMuted }]}>Target</Text><Text style={[st.priceVal, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(item.price, item.currency || 'IDR')}</Text></View>
             {item.target_amount > 0 && <View style={[st.progBg, { backgroundColor: c.gray100 }]}><View style={[st.progFill, { width: `${Math.min((item.saved_amount / item.target_amount) * 100, 100)}%`, backgroundColor: c.primary }]} /></View>}
             <View style={[st.badge, { backgroundColor: pColor(item.priority) + '20' }]}><Text style={[st.badgeText, { color: pColor(item.priority) }]}>{pLabel(item.priority)}</Text></View>
           </View>)}

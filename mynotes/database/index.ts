@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { seedDemoData } from './seed';
 
 const db = SQLite.openDatabaseSync('mynotes.db');
 let initialized = false;
@@ -80,6 +81,13 @@ export function initDB() {
       code TEXT NOT NULL UNIQUE, rate REAL NOT NULL,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS custom_currencies (
+      code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      rate REAL NOT NULL,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   try { db.runSync(`ALTER TABLE transactions ADD COLUMN currency TEXT NOT NULL DEFAULT 'IDR'`); } catch (e) {}
@@ -110,8 +118,10 @@ export function initDB() {
       ('Lainnya', 'both', 'dots', '#95A5A6');
     `);
   }
+  seedDemoData(db, false);
 }
 
 initDB();
 
+export { seedDemoData };
 export default db;

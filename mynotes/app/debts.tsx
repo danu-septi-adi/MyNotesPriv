@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import db from '../database';
@@ -10,13 +10,17 @@ import Button from '../components/Button';
 import Input from '../components/Input';
 import ModalForm from '../components/ModalForm';
 import DatePicker from '../components/DatePicker';
+import PeriodFilter from '../components/PeriodFilter';
+import { createDefaultPeriod, getPeriodRange } from '../utils/dateRange';
 
-interface Debt { id: number; name: string; amount: number; type: string; due_date: string; status: string; note: string; }
+interface Debt { id: number; name: string; amount: number; type: string; due_date: string; status: string; note: string; currency?: string; }
 
 type Filter = 'all' | 'debt' | 'receivable';
 
 export default function DebtsScreen() {
-  const { colors } = useColors(); const { format: fmt } = useCurrency(); const c = colors;
+  const { colors } = useColors(); const { format: fmt, convert, displayCode, nativeCode } = useCurrency(); const c = colors;
+  const [period, setPeriod] = useState(() => createDefaultPeriod('all'));
+  const range = useMemo(() => getPeriodRange(period), [period]);
   const [debts, setDebts] = useState<Debt[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [modal, setModal] = useState(false);
@@ -25,18 +29,26 @@ export default function DebtsScreen() {
   const [note, setNote] = useState(''); const [error, setError] = useState('');
 
   const load = useCallback(() => {
-    setDebts(db.getAllSync('SELECT * FROM debts ORDER BY status, due_date ASC') as Debt[]);
-  }, []);
+    const hasRange = Boolean(range.start && range.end);
+    setDebts(
+      db.getAllSync(
+        hasRange
+          ? 'SELECT * FROM debts WHERE due_date >= ? AND due_date <= ? ORDER BY status, due_date ASC'
+          : 'SELECT * FROM debts ORDER BY status, due_date ASC',
+        hasRange ? [range.start!, range.end!] : []
+      ) as Debt[]
+    );
+  }, [range.start, range.end]);
 
-  useFocusEffect(useCallback(() => { load(); }, []));
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const add = () => {
     setError('');
     if (!name.trim()) { setError('Nama orang wajib diisi'); return; }
     const a = parseFloat(amount);
     if (!amount || isNaN(a) || a <= 0) { setError('Jumlah tidak valid'); return; }
-    db.runSync('INSERT INTO debts (name, amount, type, due_date, note) VALUES (?,?,?,?,?)',
-      [name, a, filter === 'all' ? 'debt' : filter, dueDate, note]);
+    db.runSync('INSERT INTO debts (name, amount, type, due_date, note, currency) VALUES (?,?,?,?,?,?)',
+      [name, a, filter === 'all' ? 'debt' : filter, dueDate, note, nativeCode || 'IDR']);
     setModal(false); setName(''); setAmount(''); setDueDate(new Date().toISOString().split('T')[0]); setNote(''); setError(''); load();
   };
 
@@ -48,8 +60,8 @@ export default function DebtsScreen() {
   const del = (id: number) => { db.runSync('DELETE FROM debts WHERE id = ?', [id]); load(); };
 
   const filtered = filter === 'all' ? debts : debts.filter(d => d.type === filter);
-  const activeDebt = debts.filter(d => d.type === 'debt' && d.status === 'active').reduce((s, d) => s + d.amount, 0);
-  const activeReceivable = debts.filter(d => d.type === 'receivable' && d.status === 'active').reduce((s, d) => s + d.amount, 0);
+  const activeDebt = debts.filter(d => d.type === 'debt' && d.status === 'active').reduce((s, d) => s + convert(d.amount, d.currency || 'IDR', displayCode), 0);
+  const activeReceivable = debts.filter(d => d.type === 'receivable' && d.status === 'active').reduce((s, d) => s + convert(d.amount, d.currency || 'IDR', displayCode), 0);
 
   return (
     <View style={[st.c, { backgroundColor: c.bg }]}>
@@ -59,17 +71,19 @@ export default function DebtsScreen() {
         <TouchableOpacity style={st.back} onPress={() => setModal(true)}><MaterialCommunityIcons name="plus" size={24} color={c.primary} /></TouchableOpacity>
       </View>
 
+      <PeriodFilter value={period} onChange={setPeriod} />
+
       <View style={[st.sumRow, { backgroundColor: c.surface }]}>
         <View style={{ flex: 1, alignItems: 'center' }}>
           <MaterialCommunityIcons name="arrow-down-bold" size={14} color={c.error} />
           <Text style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>Hutang</Text>
-          <Text style={{ fontSize: 18, fontWeight: '700', color: c.error }} numberOfLines={1} adjustsFontSizeToFit>{fmt(activeDebt, 'IDR')}</Text>
+          <Text style={{ fontSize: 18, fontWeight: '700', color: c.error }} numberOfLines={1} adjustsFontSizeToFit>{fmt(activeDebt)}</Text>
         </View>
         <View style={{ width: 1, height: 40, backgroundColor: c.surfaceBorder }} />
         <View style={{ flex: 1, alignItems: 'center' }}>
           <MaterialCommunityIcons name="arrow-up-bold" size={14} color={c.success} />
           <Text style={{ fontSize: 11, color: c.textMuted, marginTop: 2 }}>Piutang</Text>
-          <Text style={{ fontSize: 18, fontWeight: '700', color: c.success }} numberOfLines={1} adjustsFontSizeToFit>{fmt(activeReceivable, 'IDR')}</Text>
+          <Text style={{ fontSize: 18, fontWeight: '700', color: c.success }} numberOfLines={1} adjustsFontSizeToFit>{fmt(activeReceivable)}</Text>
         </View>
       </View>
 
@@ -108,7 +122,7 @@ export default function DebtsScreen() {
               </View>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={[st.cardAmount, { color }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(item.amount, 'IDR')}</Text>
+                  <Text style={[st.cardAmount, { color }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(item.amount, item.currency || 'IDR')}</Text>
                   <View style={[st.typeBadge, { backgroundColor: color + '20' }]}>
                     <Text style={[st.typeBadgeText, { color }]}>{isDebt ? 'Hutang' : 'Piutang'}</Text>
                   </View>
